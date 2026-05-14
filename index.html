@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>自己参照効果実験：Mirror Me</title>
+    <style>
+        body { font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', sans-serif; background-color: #f5f6fa; color: #2f3640; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+        #app-container { background: white; padding: 2.5rem; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); width: 95%; max-width: 650px; text-align: center; }
+        .screen { display: none; }
+        .active { display: block; }
+        h1 { color: #2c3e50; font-size: 1.8rem; margin-bottom: 1.5rem; border-bottom: 2px solid #3498db; display: inline-block; padding-bottom: 5px; }
+        .word-display { font-size: 4.5rem; font-weight: bold; margin: 2.5rem 0; color: #2c3e50; }
+        .question { font-size: 1.4rem; color: #34495e; margin-bottom: 1.2rem; min-height: 3.5rem; font-weight: bold; }
+        .btn { padding: 1rem 2.5rem; font-size: 1.1rem; cursor: pointer; border: none; border-radius: 5px; transition: 0.2s; margin: 8px; font-weight: bold; }
+        .btn-yes { background-color: #27ae60; color: white; }
+        .btn-no { background-color: #c0392b; color: white; }
+        .btn-primary { background-color: #34495e; color: white; }
+        .btn-primary:hover { background-color: #2c3e50; }
+        input[type="text"] { padding: 12px; font-size: 1rem; width: 70%; margin-bottom: 1.5rem; border: 1px solid #dcdde1; border-radius: 4px; }
+        textarea { width: 90%; height: 160px; padding: 12px; font-size: 1.1rem; margin-bottom: 1.5rem; border: 1px solid #bdc3c7; border-radius: 4px; line-height: 1.6; }
+        .guide-text { text-align: left; line-height: 1.6; margin-bottom: 2rem; color: #7f8c8d; }
+    </style>
+</head>
+<body>
+
+<div id="app-container">
+    <div id="screen-start" class="screen active">
+        <h1>性格特性語の判断テスト</h1>
+        <div class="guide-text">
+            <p>提示される問いに対して、直感で「Yes」または「No」を選択してください。まずは学籍番号を入力し、開始ボタンを押してください。</p>
+        </div>
+        <input type="text" id="student-id" placeholder="学籍番号を入力してください">
+        <br>
+        <button class="btn btn-primary" onclick="startLearning()">実験を開始する</button>
+    </div>
+
+    <div id="screen-learning" class="screen">
+        <div id="question-text" class="question"></div>
+        <div id="word-text" class="word-display"></div>
+        <div>
+            <button class="btn btn-yes" onclick="handleResponse('Yes')">Yes</button>
+            <button class="btn btn-no" onclick="handleResponse('No')">No</button>
+        </div>
+    </div>
+
+    <div id="screen-distractor" class="screen">
+        <h2>計算タスク</h2>
+        <p>30秒間、計算を行ってください。</p>
+        <div id="math-problem" style="font-size: 2.5rem; margin: 30px; color: #e67e22; font-weight: bold;"></div>
+        
+        <input type="text" id="math-answer" placeholder="答えを入力" onkeydown="if(event.key==='Enter') checkMathAnswer()">
+        <br>
+        <button class="btn btn-primary" onclick="checkMathAnswer()" style="margin-top: 15px;">回答して次へ (Enter)</button>
+        
+        <p>残り時間: <span id="timer" style="font-weight: bold; color: #c0392b;">30</span>秒</p>
+    </div>
+
+    <div id="screen-recall" class="screen">
+        <h2>自由再生テスト</h2>
+        <p>先ほど提示された言葉を、順不同で思い出せるだけ入力してください。<br>（言葉の間にスペースまたは改行を入れてください）</p>
+        <textarea id="recall-input" placeholder="例：誠実な 慎重な..."></textarea>
+        <br>
+        <button class="btn btn-primary" onclick="processRecall()">結果を送信する</button>
+    </div>
+
+    <div id="screen-finish" class="screen">
+        <h2>実験終了</h2>
+        <p id="sending-status">データを送信しています...</p>
+        <div id="result-chart" style="margin-top: 2rem; border-top: 1px solid #eee; padding-top: 1rem;"></div>
+        <button class="btn btn-primary" onclick="location.reload()" style="margin-top: 2rem;">トップに戻る</button>
+    </div>
+</div>
+
+<script>
+    // --- 【重要】GAS URL設定 ---
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbwBj5Ar64WRa2ViDip7FXDPzZjk2kkrUDMK8uP-Elb8rrFwahoQSz1wzks0NKS1Op-T7w/exec'; 
+    
+    const words = [
+        "誠実な", "慎重な", "社交的な", "心配性な", "素直な", "頑固な", "楽観的な", "几帳面な",
+        "内向的な", "穏やかな", "短気な", "活動的な", "謙虚な", "粘り強い", "独創的な", "合理的な",
+        "親切な", "冷静な", "情熱的な", "協調的な"
+    ];
+
+    let studentId = "";
+    let trials = [];
+    let currentIdx = 0;
+    let startTime = 0;
+
+    function startLearning() {
+        studentId = document.getElementById('student-id').value;
+        if(!studentId) { alert("学籍番号を入力してください。"); return; }
+        
+        trials = words.map(w => ({
+            word: w,
+            condition: Math.random() > 0.5 ? 'Semantic' : 'Self-Reference'
+        })).sort(() => Math.random() - 0.5);
+
+        showScreen('screen-learning');
+        nextTrial();
+    }
+
+    function nextTrial() {
+        if(currentIdx >= trials.length) {
+            startDistractor();
+            return;
+        }
+        const t = trials[currentIdx];
+        document.getElementById('question-text').innerText = 
+            t.condition === 'Semantic' ? "その言葉は「望ましい（ポジティブな）」特性ですか？" : "その言葉は「あなた自身の性質」に当てはまりますか？";
+        document.getElementById('word-text').innerText = t.word;
+        startTime = Date.now();
+    }
+
+    function handleResponse(judgment) {
+        trials[currentIdx].rt = Date.now() - startTime;
+        trials[currentIdx].judgment = judgment;
+        currentIdx++;
+        nextTrial();
+    }
+
+    function startDistractor() {
+        showScreen('screen-distractor');
+        let timeLeft = 30;
+        showMath();
+        const timerInterval = setInterval(() => {
+            timeLeft--;
+            document.getElementById('timer').innerText = timeLeft;
+            if(timeLeft <= 0) {
+                clearInterval(timerInterval);
+                showScreen('screen-recall');
+            }
+        }, 1000);
+    }
+
+    function showMath() {
+        const a = Math.floor(Math.random() * 30) + 10;
+        const b = Math.floor(Math.random() * 30) + 10;
+        document.getElementById('math-problem').innerText = `${a} + ${b} = ?`;
+        const inputField = document.getElementById('math-answer');
+        inputField.value = "";
+        inputField.focus();
+    }
+
+    function checkMathAnswer() {
+        if (document.getElementById('math-answer').value !== "") showMath();
+    }
+
+    function processRecall() {
+        const input = document.getElementById('recall-input').value;
+        const recalledWords = input.split(/[\s\n,、]+/).filter(w => w !== "");
+        trials = trials.map(t => ({
+            ...t,
+            recalled: recalledWords.includes(t.word) ? 1 : 0
+        }));
+        sendDataToGAS();
+    }
+
+    // データ送信（改善版：text/plainでCORS問題を回避）
+    function sendDataToGAS() {
+        showScreen('screen-finish');
+        const payload = JSON.stringify({ studentId, results: trials });
+
+        fetch(GAS_URL, {
+            method: 'POST',
+            body: payload
+        })
+        .then(res => {
+            document.getElementById('sending-status').innerText = "スプレッドシートへの送信が成功しました。";
+            displayResults();
+        })
+        .catch(err => {
+            console.error(err);
+            document.getElementById('sending-status').innerText = "送信エラー。GAS側の承認と公開設定を再確認してください。";
+            displayResults();
+        });
+    }
+
+    function displayResults() {
+        const sem = trials.filter(t => t.condition === 'Semantic');
+        const self = trials.filter(t => t.condition === 'Self-Reference');
+        const semScore = sem.reduce((a, b) => a + b.recalled, 0);
+        const selfScore = self.reduce((a, b) => a + b.recalled, 0);
+
+        document.getElementById('result-chart').innerHTML = `
+            <h3>あなたの実験結果</h3>
+            <div style="font-size: 1.2rem; text-align: left; display: inline-block; margin: 0 auto;">
+                <p>・意味条件（Semantic）の想起数: <b>${semScore}</b> / ${sem.length}</p>
+                <p>・自己参照条件（Self-Reference）の想起数: <b>${selfScore}</b> / ${self.length}</p>
+            </div>
+            <p style="margin-top: 1.5rem; font-size: 0.9rem; color: #7f8c8d;">
+                一般的に、自己に関連付けて処理した情報は想起率が高くなる傾向があります（自己参照効果）。
+            </p>
+        `;
+    }
+
+    function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+</script>
+
+</body>
+</html>
